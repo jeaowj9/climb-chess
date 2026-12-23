@@ -3,6 +3,7 @@ import { S, save, did, addCard, rate, tagMistake } from './store.js';
 import { sf, botMove } from './engine.js';
 import { explain, NUDGE, TAGS, planHint, verdict, VERDICTS } from './coach.js';
 import { botById, BOTS } from './bots.js';
+import { notesOpen } from './notes.js';
 import { Stage, md, sideName } from './stage.js';
 export const face = (b, s = 44) => `<span class="face" style="--c:${b.color};--s:${s}px"><img src="pieces/w${{ pip: 'P', marge: 'Q', tariq: 'R', dot: 'N', bruno: 'B', ines: 'R', callum: 'P', wren: 'B', magda: 'K' }[b.id]}.svg" alt=""></span>`;
 const clk = s => { s = Math.max(0, s); return s < 20 ? s.toFixed(1) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
@@ -20,8 +21,10 @@ export async function playBot(root, o, onExit) {
   const judged = i => { const r = L.rated[i]; if (!r) return ''; const [sy, name, cls] = VERDICTS[r.g]; return `<p class="rated"><b class="${cls}">${sy}</b><span><b>${esc(L.sans[i])}: ${name}.</b> ${esc(r.text)}</span></p>`; };
   const bar = () => { st.top.innerHTML = `<div class="who">${face(bot, 32)}<b>${bot.name}</b><small>about ${bot.level}</small>${L.t ? `<time class="${c.turn() !== me && !over ? 'on' : ''}">${clk(L.t[1])}</time>` : ''}</div>`; st.bot.innerHTML = L.t || rating ? `<div class="who"><b>You</b>${rating ? level() : ''}${L.t ? `<time class="${c.turn() === me && !over ? 'on' : ''}">${clk(L.t[0])}</time>` : ''}</div>` : ''; };
   const stopClock = () => { clearInterval(tick); tick = null; if (L.t && t0) { L.t[0] -= (performance.now() - t0) / 1000; t0 = 0; } };
-  const startClock = () => { if (!L.t || over) return; t0 = performance.now(); tick = setInterval(() => { if (!st.alive) return clearInterval(tick); const left = L.t[0] - (performance.now() - t0) / 1000, el = st.bot.querySelector('time'); if (el) { el.textContent = clk(left); el.classList.toggle('low', left < 30); } if (left <= 0) { stopClock(); L.t[0] = 0; finish(0, 'You ran out of time'); } }, 100); };
+  const startClock = () => { if (!L.t || over || tick || notesOpen()) return; t0 = performance.now(); tick = setInterval(() => { if (!st.alive) return clearInterval(tick); const left = L.t[0] - (performance.now() - t0) / 1000, el = st.bot.querySelector('time'); if (el) { el.textContent = clk(left); el.classList.toggle('low', left < 30); } if (left <= 0) { stopClock(); L.t[0] = 0; finish(0, 'You ran out of time'); } }, 100); };
   document.addEventListener('visibilitychange', () => { if (document.hidden && st.alive) hot(); });
+  // The clock waits while a feedback note is open.
+  const onNotes = () => { if (!st.alive) return removeEventListener('notes', onNotes); if (notesOpen()) stopClock(); else if (b.canMove()) startClock(); }; addEventListener('notes', onNotes);
   const log = () => L.sans.length ? `<p class="line">${esc(numbered(new Chess().fen(), L.sans.map((s, i) => s + (/^\?/.test(VERDICTS[L.rated[i]?.g]?.[0]) ? VERDICTS[L.rated[i].g][0] : ''))).split(' ').slice(-18).join(' '))}</p>` : '';
   const idle = msg => {
     st.text((msg || (c.turn() === me && judged(L.sans.length - 2)) || (L.sans.length < 2 ? `<p class="say">${esc(bot.tip)}</p>` : '')) + log());

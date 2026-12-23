@@ -3,7 +3,7 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 export class Board {
   // opts: fen, side ('w'|'b' at the bottom), movable ('w'|'b'|'turn'|null), onMove({from,to,promotion,san,fen}), onTap(square)
   constructor(el, opts = {}) {
-    this.el = el; this.side = opts.side || 'w'; this.movable = opts.movable ?? null; this.onMove = opts.onMove; this.onTap = opts.onTap;
+    this.el = el; el.board = this; this.side = opts.side || 'w'; this.movable = opts.movable ?? null; this.onMove = opts.onMove; this.onTap = opts.onTap;
     this.fen = opts.fen || new Chess().fen(); this.marks = {}; this.arrowsList = []; this.last = null; this.sel = null; this.pieces = new Map();
     el.classList.add('board'); el.innerHTML = '<div class="sqs"></div><div class="pcs"></div><svg class="arr" viewBox="0 0 8 8" aria-hidden="true"></svg>';
     this.sqs = el.children[0]; this.pcs = el.children[1]; this.svg = el.children[2];
