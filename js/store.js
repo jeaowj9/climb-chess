@@ -10,8 +10,9 @@ const idb = () => new Promise((r, j) => { const q = indexedDB.open('climb', 1); 
 let tm;
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { S.games = S.games.slice(0, 15); S.cc.games = S.cc.games.slice(0, 10); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} } clearTimeout(tm); tm = setTimeout(async () => { try { const d = await idb(); d.transaction('s', 'readwrite').objectStore('s').put(JSON.stringify(S), KEY); } catch {} }, 800); }
 export async function restore() { if (localStorage.getItem(KEY)) return; try { const d = await idb(); const v = await new Promise(r => { const q = d.transaction('s').objectStore('s').get(KEY); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); if (v) { S = merge(fresh(), JSON.parse(v)); save(); } } catch {} }
-export function replaceState(o) { if (!o || o.v !== 1 || typeof o.lessons !== 'object' || !Array.isArray(o.cards)) throw new Error('That isn’t a backup from this app.'); S = merge(fresh(), o); save(); }
-export function reset() { S = fresh(); save(); }
+export function replaceState(o) { if (!o || o.v !== 1 || typeof o.lessons !== 'object' || !Array.isArray(o.cards)) throw new Error('That isn’t a backup from this app.'); const user = S.user; S = merge(fresh(), o); S.user ||= user; save(); }
+// The chess.com name stays, so it never has to be typed twice.
+export function reset() { const user = S.user; S = { ...fresh(), user }; save(); }
 
 // ---- days ----
 export function day() { const k = dayKey(); return (S.days[k] ||= { review: 0, lesson: 0, game: 0, puzzles: 0 }); }
