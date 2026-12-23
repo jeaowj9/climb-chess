@@ -1,0 +1,15 @@
+Climb: a personal chess course. Free to use. The combined app is offered under AGPL-3.0, because it includes the parts below.
+All of its source code is in the files served with it (index.html, app.css, sw.js, js/, data/, maia/worker.js), unminified.
+
+Maia-3 5M neural network: CSSLab, University of Toronto. AGPL-3.0. https://github.com/CSSLab/maia3
+  Converted to ONNX by the maia3-js project (https://www.npmjs.com/package/maia3-js, wrapper MIT).
+  Changed for this app: weights compressed to 8 bits with ONNX Runtime's dynamic quantisation. File: maia/maia3-q8.onnx
+Stockfish 19 and Stockfish.js 19.0.2 (lite, single-threaded): the Stockfish developers, Nathan Rugg and Chess.com. GPL-3.0.
+  Source: https://github.com/nmrugg/stockfish.js and https://github.com/official-stockfish/Stockfish
+ONNX Runtime Web 1.31.1: Microsoft. MIT. https://github.com/microsoft/onnxruntime
+chess.js 1.4.0: Jeff Hlywa. BSD-2-Clause. https://github.com/jhlywa/chess.js
+Puzzles: Lichess open database, CC0. https://database.lichess.org  Subset selected by the open-chess project.
+Pieces: RhosGFX, CC0, from the Lichess repository.
+Licence texts: https://www.gnu.org/licenses/agpl-3.0.txt  https://www.gnu.org/licenses/gpl-3.0.txt  https://opensource.org/license/mit  https://opensource.org/license/bsd-2-clause
+
+This app isn't connected with or endorsed by chess.com or Lichess.
