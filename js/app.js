@@ -66,10 +66,11 @@ function botPage(id) {
   <p>${esc(b.blurb)}</p><div class="note"><p><b>How to beat ${b.name}.</b> ${esc(b.tip)}</p></div>
   <p class="lab">You play</p>${seg('side', [['w', 'White'], ['r', 'Random'], ['b', 'Black']], setupState.side)}
   <p class="lab">Coach</p>${seg('coach', [['full', 'Stops blunders'], ['light', 'Only disasters'], ['off', 'Off']], S.set.coach)}
+  <p class="lab">Rate my moves</p>${seg('rate', [['on', 'After every move'], ['off', 'Off']], S.set.rate || 'on')}
   <p class="lab">Clock</p>${seg('clock', [[0, 'None'], [1, '10 min'], [2, '15 + 10']], S.set.clock)}
-  <button class="btn main wide" data-go>Play ${b.name}</button><p class="cap">Taking a move back or asking for the threat means the game won’t change your in-app rating.</p>`);
+  <button class="btn main wide" data-go>Play ${b.name}</button><p class="cap">Using Hint, Undo or Threat means the game won’t change your in-app rating.</p>`);
   $$('.seg', app).forEach(s => s.addEventListener('click', e => { const v = e.target.dataset.v; if (v === undefined) return; $$('button', s).forEach(x => x.setAttribute('aria-pressed', x === e.target)); const k = s.dataset.seg; if (k === 'side') setupState.side = v; else { S.set[k] = k === 'clock' ? +v : v; save(); } }));
-  on('[data-go]', () => { const side = setupState.side === 'r' ? pick(['w', 'b']) : setupState.side; S.live = null; playBot(app, { bot: id, side, coach: S.set.coach, clock: [null, [600, 0], [900, 10]][S.set.clock] }, () => go('play')); });
+  on('[data-go]', () => { const side = setupState.side === 'r' ? pick(['w', 'b']) : setupState.side; S.live = null; playBot(app, { bot: id, side, coach: S.set.coach, rate: S.set.rate, clock: [null, [600, 0], [900, 10]][S.set.clock] }, () => go('play')); });
 }
 // ---------------- Train ----------------
 function train() {
@@ -81,7 +82,7 @@ function train() {
 function openings() {
   page('train', `<h1>Openings</h1><p class="lead">First you see the ideas, then you play it from memory. Each line comes back just before you’d forget it.</p>` + GROUPS.map(g => `<section><h2>${g.name}</h2><p style="margin:0 0 10px;color:var(--dim)">${esc(g.why)}</p><ul class="todo">${LINES.filter(l => l.g === g.id).map(l => { const o = S.openings[l.id]; return `<li class="${o?.box >= 3 ? 'done' : ''}"><a class="row" href="#line/${l.id}"><span class="tick">${o?.box >= 3 ? '✓' : o ? o.box : ''}</span><span class="t"><b>${esc(l.name)}</b><small>${esc(parseLine(l.m).slice(0, 6).map((m, i) => (i % 2 ? '' : i / 2 + 1 + '.') + m.san).join(' '))}</small></span></a></li>`; }).join('')}</ul></section>`).join(''));
 }
-async function linePage(id) { const l = LINES.find(x => x.id === id); if (!l) return go('openings'); const st = new Stage(app, { title: l.name, onBack: () => go('openings') }); const o = S.openings[id]; await runLine(st, l, !o); if (!st.alive) return; did('lesson', 0); const side = GROUPS.find(g => g.id === l.g).side, b = nextBot(); st.text(`<h2>Try it in a game</h2><p>Start a game against ${b.name} from the end of this line.</p>`); st.foot([{ label: 'Not now', go: () => { st.alive = false; go('openings'); } }, { label: `Play ${b.name}`, kind: 'main', go: () => { st.alive = false; S.live = null; playBot(app, { bot: b.id, side, coach: S.set.coach, clock: null, start: parseLine(l.m).map(m => m.san) }, () => go('openings')); } }]); }
+async function linePage(id) { const l = LINES.find(x => x.id === id); if (!l) return go('openings'); const st = new Stage(app, { title: l.name, onBack: () => go('openings') }); const o = S.openings[id]; await runLine(st, l, !o); if (!st.alive) return; did('lesson', 0); const side = GROUPS.find(g => g.id === l.g).side, b = nextBot(); st.text(`<h2>Try it in a game</h2><p>Start a game against ${b.name} from the end of this line.</p>`); st.foot([{ label: 'Not now', go: () => { st.alive = false; go('openings'); } }, { label: `Play ${b.name}`, kind: 'main', go: () => { st.alive = false; S.live = null; playBot(app, { bot: b.id, side, coach: S.set.coach, rate: S.set.rate, clock: null, start: parseLine(l.m).map(m => m.san) }, () => go('openings')); } }]); }
 // ---------------- Sessions ----------------
 async function session(title, items, run, kind, backTo) {
   const st = new Stage(app, { title, onBack: () => go(backTo) }); let ok = 0, n = 0;

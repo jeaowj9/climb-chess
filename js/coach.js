@@ -53,6 +53,21 @@ export function explain(before, uci, best, reply) {
   }
   return r;
 }
+// The verdict shown after each of the learner's moves: [symbol, name, colour class].
+export const VERDICTS = { best: ['★', 'Best move', 'v-good'], great: ['✓', 'Excellent', 'v-good'], good: ['✓', 'Good move', 'v-good'], forced: ['✓', 'Only legal move', 'v-dim'], slack: ['?!', 'Slip', 'v-warn'], inaccuracy: ['?!', 'Inaccuracy', 'v-warn'], mistake: ['?', 'Mistake', 'v-poor'], blunder: ['??', 'Blunder', 'v-bad'] };
+// e comes from explain(). Winning chances barely move in a won or lost game, so big material slips there are caught separately.
+export function verdict(e, uci, before, best, reply) {
+  if (new Chess(before).moves().length === 1) return { g: 'forced', text: '' };
+  if (uci === e.bestUci) return { g: 'best', text: '' };
+  if (e.grade !== 'best' && e.grade !== 'good') {
+    const strong = e.tag === 'plan' && e.grade !== 'inaccuracy' && e.reply[0] ? `This lets them play ${sanLine(e.after, [e.reply[0]])[0]}, which is strong. ` : '';
+    return { g: e.grade, text: strong + e.text };
+  }
+  const mated = reply.mate !== null && reply.mate <= 0;
+  if (best.mate > 0 && best.mate <= 3 && !mated) return { g: 'slack', text: best.mate === 1 ? `You had checkmate: ${e.bestSan}.` : `You’re still winning, but ${e.bestSan} forced checkmate in ${best.mate}.` };
+  if (!best.mate && !reply.mate && e.cpBest - e.cpNow >= 250) return { g: 'slack', text: e.cpNow > 0 ? `You’re still winning, but this gives some of it back. ${e.bestSan} was better.` : `You were already losing, and this gives up more. ${e.bestSan} was better.` };
+  return { g: e.grade === 'best' ? 'great' : 'good', text: '' };
+}
 export function planHint(fen, uci) {
   const c = new Chess(fen), n = +fen.split(' ')[5], m = c.move(uciMove(uci)), home = m.color === 'w' ? '1' : '8';
   if (m.san.startsWith('O-O')) return 'It gets your king safe and brings a rook out.';

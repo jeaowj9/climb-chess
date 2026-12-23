@@ -35,7 +35,9 @@ export class Board {
     b.forEach((p, i) => p && L[colorOf(p)].push(`${NAME[p.toLowerCase()]} ${sqName(i)}`));
     this.el.setAttribute('aria-label', `Chess board. ${t} to move. White: ${L.w.join(', ')}. Black: ${L.b.join(', ')}.`);
   }
-  set(fen, { last = null, anim = true } = {}) { this.fen = fen; this.last = last; this.sel = null; this.cancelDrag(); this.sync(anim); }
+  set(fen, { last = null, anim = true } = {}) { this.fen = fen; this.last = last; this.sel = null; this.cancelDrag(); this.badge(); this.sync(anim); }
+  // A small round mark on the corner of a square. No arguments clears it.
+  badge(s, text, cls = '') { this.bdg?.remove(); this.bdg = null; if (!s) return; const [x, y] = this.xy(sqIdx(s)), d = this.bdg = document.createElement('div'); d.className = 'bdg ' + cls; d.textContent = text; d.setAttribute('aria-hidden', 'true'); d.style.left = Math.min(x + .66, 7.52) * 12.5 + '%'; d.style.top = Math.max(y - .14, 0) * 12.5 + '%'; this.el.append(d); }
   flip(side) { this.side = side; this.drawSquares(); this.sync(false); this.arrows(this.arrowsList); }
   setMarks(m = {}) { this.marks = m; this.paint(); }
   paint() {

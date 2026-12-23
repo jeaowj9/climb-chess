@@ -1,9 +1,10 @@
 import { dayKey, shuffle } from './util.js';
 const KEY = 'climb.v1';
 const fresh = () => ({ v: 1, created: Date.now(), user: '', lessons: {}, tests: {}, rating: 650, bot: 500, themes: {}, tags: {}, cards: [], openings: {}, games: [], record: {}, days: {}, seen: [], cc: { stats: null, last: 0, games: [] }, live: null, set: { coach: 'full', sound: true, clock: 0, installSeen: false } });
+// merge must be defined before load() runs, or saved progress is silently ignored.
+const merge = (a, b) => ({ ...a, ...b, cc: { ...a.cc, ...b.cc }, set: { ...a.set, ...b.set } });
 export let S = load();
 function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) return merge(fresh(), s); } catch {} return fresh(); }
-const merge = (a, b) => ({ ...a, ...b, cc: { ...a.cc, ...b.cc }, set: { ...a.set, ...b.set } });
 // A second copy goes in IndexedDB, in case one store is cleared.
 const idb = () => new Promise((r, j) => { const q = indexedDB.open('climb', 1); q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); });
 let tm;
