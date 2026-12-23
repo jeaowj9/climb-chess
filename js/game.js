@@ -1,7 +1,7 @@
-import { Chess, esc, sleep, uciMove, other, sound, winPct, sanLine, pick, parseBoard, sqIdx, NAME, dayKey, numbered } from './util.js';
+import { Chess, esc, sleep, uciMove, other, sound, winPct, sanLine, pick, dayKey, numbered } from './util.js';
 import { S, save, did, addCard, rate, tagMistake } from './store.js';
 import { sf, botMove } from './engine.js';
-import { explain, NUDGE, TAGS, planHint, verdict, VERDICTS } from './coach.js';
+import { explain, NUDGE, TAGS, planHint, firstHint, verdict, VERDICTS } from './coach.js';
 import { botById, BOTS } from './bots.js';
 import { notesOpen } from './notes.js';
 import { Stage, md, sideName } from './stage.js';
@@ -40,8 +40,8 @@ export async function playBot(root, o, onExit) {
   // First tap points at a piece. Second tap draws up to three good moves, best in green.
   const hint = async e => {
     if (c.turn() !== me || !b.canMove()) return; const f = c.fen(); L.assisted = true; e.disabled = true; let r; try { r = await sf.analyse(f, { depth: 13, multipv: 3, movetime: 1200 }); } catch { return idle('<p class="hint">No hint available just now.</p>'); }
-    if (!st.alive || over || c.fen() !== f || !r.lines[0]?.pv[0]) return; const top = r.lines[0], u = top.pv[0], sq = u.slice(0, 2), pc = NAME[parseBoard(f)[sqIdx(sq)].toLowerCase()];
-    if (!hints) { hints = 1; b.arrows(); b.setMarks({ [sq]: 'key' }); return idle(`<p class="hint"><b>Look at your ${pc} on ${sq}.</b> ${top.mate > 0 ? 'There’s a forced mate here.' : 'Where would it do the most good?'}</p>`); }
+    if (!st.alive || over || c.fen() !== f || !r.lines[0]?.pv[0]) return; const top = r.lines[0], u = top.pv[0], sq = u.slice(0, 2);
+    if (!hints) { hints = 1; b.arrows(); b.setMarks({ [sq]: 'key' }); const [lead, think] = firstHint(f, u, top.mate); return idle(`<p class="hint"><b>${esc(lead)}</b> ${esc(think)}</p>`); }
     const ok = r.lines.filter(l => l === top || (top.mate > 0 ? l.mate > 0 : winPct(top.cp) - winPct(l.cp) < 5)), sans = ok.map(l => sanLine(f, [l.pv[0]])[0]); b.setMarks(); b.arrows(ok.map((l, i) => [l.pv[0].slice(0, 2), l.pv[0].slice(2, 4), i ? 'key' : 'good']).reverse());
     idle(`<p><b>${esc(sans[0])}</b> is strongest. ${top.mate === 1 ? 'It’s checkmate.' : top.mate > 0 ? `It forces mate in ${top.mate}.` : esc(planHint(f, u))}</p>${sans.length > 1 ? `<p class="hint">Also good: ${esc(sans.slice(1).join(' or '))}.</p>` : ''}`);
   };

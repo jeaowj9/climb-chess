@@ -68,17 +68,39 @@ export function verdict(e, uci, before, best, reply) {
   if (!best.mate && !reply.mate && e.cpBest - e.cpNow >= 250) return { g: 'slack', text: e.cpNow > 0 ? `You’re still winning, but this gives some of it back. ${e.bestSan} was better.` : `You were already losing, and this gives up more. ${e.bestSan} was better.` };
   return { g: e.grade === 'best' ? 'great' : 'good', text: '' };
 }
+// Pick a wording at random, but never one of the last few shown.
+const recent = []; const vary = a => { const f = a.filter(x => !recent.includes(x)), t = (f.length ? f : a)[Math.floor(Math.random() * (f.length || a.length))]; recent.push(t); if (recent.length > 8) recent.shift(); return t; };
+// Why a move is good, in one sentence.
 export function planHint(fen, uci) {
-  const c = new Chess(fen), n = +fen.split(' ')[5], m = c.move(uciMove(uci)), home = m.color === 'w' ? '1' : '8';
-  if (m.san.startsWith('O-O')) return 'It gets your king safe and brings a rook out.';
-  if (m.captured) return 'It takes material or recaptures cleanly.';
-  if ('nb'.includes(m.piece) && m.from[1] === home) return 'It brings a new piece into the game.';
-  if (m.piece === 'p' && 'cdef'.includes(m.to[0]) && n < 15) return 'It fights for the centre.';
-  if (m.san.includes('+')) return 'The check comes with a gain.';
-  if (m.piece === 'r') return 'It puts the rook on a more useful line.';
-  if (m.piece === 'k') return 'It puts the king on a better square.';
-  if (m.piece === 'p') return 'The pawn move improves your structure or takes away a square.';
-  return `It puts your ${NAME[m.piece]} on a better square.`;
+  const c = new Chess(fen), n = +fen.split(' ')[5], m = c.move(uciMove(uci)), home = m.color === 'w' ? '1' : '8', p = NAME[m.piece];
+  if (m.san.startsWith('O-O')) return vary(['It gets your king safe and brings a rook out.', 'Your king leaves the middle and a rook joins the game.', 'Two jobs in one: a safer king and a busier rook.']);
+  if (m.captured) return vary(['It takes material or recaptures cleanly.', 'The capture works out in your favour.', 'Count it up and the capture is worth it.']);
+  if ('nb'.includes(m.piece) && m.from[1] === home) return vary(['It brings a new piece into the game.', `Your ${p} was doing nothing at the back. Now it’s helping.`, 'It gets another piece out, ready for the fight.']);
+  if (m.piece === 'p' && 'cdef'.includes(m.to[0]) && n < 15) return vary(['It fights for the centre.', 'It claims space in the middle, where games are decided.', 'It gives you a stronger grip on the centre.']);
+  if (m.san.includes('+')) return vary(['The check comes with a gain.', 'It’s check, so they have to answer it on your terms.']);
+  if (m.piece === 'r') return vary(['It puts the rook on a more useful line.', 'Rooks need open lines, and this one is better.', 'It gives your rook a real job.']);
+  if (m.piece === 'k') return vary(['It puts the king on a better square.', 'Your king is better placed there.']);
+  if (m.piece === 'p') return vary(['The pawn move improves your structure or takes away a square.', 'A small pawn move that makes the position easier to play.', 'It takes a useful square away from them or gives your pieces room.']);
+  return vary([`It puts your ${p} on a better square.`, `Your ${p} does more from there.`, `It gives your ${p} a better job.`]);
+}
+// First hint: names the piece and what to think about, without giving the move away.
+export function firstHint(fen, uci, mate) {
+  const c = new Chess(fen), us = c.turn(), b = parseBoard(fen), m = c.move(uciMove(uci)), a = parseBoard(c.fen()), p = NAME[m.piece], home = us === 'w' ? '1' : '8', from = sqIdx(m.from), own = `your ${p} on ${m.from}`;
+  const lead = vary([`Look at ${own}.`, `Try ${own}.`, `The piece to move is ${own}.`, `Think about ${own}.`]);
+  const think = mate > 0 ? ['There’s a forced checkmate here.', 'Their king can’t get away if you’re exact.', 'You can force checkmate from here.']
+    : m.san.startsWith('O-O') ? ['Is it happy staying in the middle?', 'How could it get somewhere safer?', 'Which move helps it and a rook together?']
+    : see(b, from, other(us)) > 0 ? ['It’s in danger where it is.', 'They’re threatening to win it.', 'It can’t stay there safely.']
+    : m.captured && see(b, sqIdx(m.to), us) >= 1 ? ['Something of theirs is there to be won.', 'What can it take for free, or for a profit?', 'One of their pieces isn’t guarded well enough.']
+    : m.captured ? ['Is there a capture worth making?', 'Look at what it could trade itself for.', 'Which capture helps you most?']
+    : forkTargets(a, m.to).length >= 2 ? ['Can it attack two things at once?', 'One square hits two targets. Which one?', 'Look for a double attack.']
+    : m.san.includes('+') ? ['Does it have a useful check?', 'A check would force them to respond. Is it any good?', 'Look at its checks first.']
+    : 'nb'.includes(m.piece) && m.from[1] === home ? ['It’s still on the back row. Where should it go?', 'It isn’t helping yet. Which square changes that?', 'Bring it out. Which square controls the most?', 'What’s its most active safe square?']
+    : m.piece === 'p' && 'cdef'.includes(m.to[0]) ? ['Can it claim some of the centre?', 'How could it help you control the middle?', 'What would it open up for your other pieces?', 'Would pushing it make their pieces less comfortable?']
+    : m.piece === 'p' ? ['What square could it take away from them?', 'Would moving it give your pieces more room?', 'A small push can matter here. Why?']
+    : m.piece === 'r' ? ['Which open line would suit it?', 'Where would it see the most of the board?', 'Which file needs it most?']
+    : m.piece === 'k' ? ['Where would it be safest, or most useful?', 'Does it have a better square?', 'Which step helps it most?']
+    : ['Where would it do the most good?', 'Which square gives it more to do?', 'What could it attack or protect from a new square?', 'Is there a safer, busier square for it?'];
+  return [lead, vary(think)];
 }
 export const NUDGE = {
   allowedMate: 'Stop. Look at your king. What’s their most forcing move?', hung: 'Stop. After that move, is everything you own still safe?', badtrade: 'Stop. Count the attackers and defenders again.',

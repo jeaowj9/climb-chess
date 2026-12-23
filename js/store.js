@@ -1,16 +1,18 @@
 import { dayKey, shuffle } from './util.js';
 const KEY = 'climb.v1';
-const fresh = () => ({ v: 1, created: Date.now(), user: '', lessons: {}, tests: {}, rating: 650, bot: 500, themes: {}, tags: {}, cards: [], openings: {}, games: [], record: {}, days: {}, seen: [], cc: { stats: null, last: 0, games: [] }, notes: [], live: null, set: { coach: 'full', sound: true, clock: 0, installSeen: false } });
+// Whose games to fetch until another name is typed in.
+const ME = 'lkgsa';
+const fresh = () => ({ v: 1, created: Date.now(), user: ME, lessons: {}, tests: {}, rating: 650, bot: 500, themes: {}, tags: {}, cards: [], openings: {}, games: [], record: {}, days: {}, seen: [], cc: { stats: null, last: 0, games: [] }, notes: [], live: null, set: { coach: 'full', sound: true, clock: 0, installSeen: false } });
 // merge must be defined before load() runs, or saved progress is silently ignored.
 const merge = (a, b) => ({ ...a, ...b, cc: { ...a.cc, ...b.cc }, set: { ...a.set, ...b.set } });
 export let S = load();
-function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) return merge(fresh(), s); } catch {} return fresh(); }
+function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) { const m = merge(fresh(), s); m.user ||= ME; return m; } } catch {} return fresh(); }
 // A second copy goes in IndexedDB, in case one store is cleared.
 const idb = () => new Promise((r, j) => { const q = indexedDB.open('climb', 1); q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); });
 let tm;
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { S.games = S.games.slice(0, 15); S.cc.games = S.cc.games.slice(0, 10); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} } clearTimeout(tm); tm = setTimeout(async () => { try { const d = await idb(); d.transaction('s', 'readwrite').objectStore('s').put(JSON.stringify(S), KEY); } catch {} }, 800); }
 export async function restore() { if (localStorage.getItem(KEY)) return; try { const d = await idb(); const v = await new Promise(r => { const q = d.transaction('s').objectStore('s').get(KEY); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); if (v) { S = merge(fresh(), JSON.parse(v)); save(); } } catch {} }
-export function replaceState(o) { if (!o || o.v !== 1 || typeof o.lessons !== 'object' || !Array.isArray(o.cards)) throw new Error('That isn’t a backup from this app.'); const user = S.user; S = merge(fresh(), o); S.user ||= user; save(); }
+export function replaceState(o) { if (!o || o.v !== 1 || typeof o.lessons !== 'object' || !Array.isArray(o.cards)) throw new Error('That isn’t a backup from this app.'); const user = S.user; S = merge(fresh(), o); S.user = o.user || user; save(); }
 // The chess.com name stays, so it never has to be typed twice.
 export function reset() { const user = S.user; S = { ...fresh(), user }; save(); }
 
