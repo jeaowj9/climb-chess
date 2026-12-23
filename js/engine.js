@@ -1,12 +1,17 @@
 import { Chess, winPct, VAL, other, parseBoard, sqIdx, see } from './util.js';
 // ---------- Stockfish: judge, coach and endgame opponent ----------
+// Fails after n seconds of the app actually running. Time spent in the background doesn't count.
+const guard = (n, fn) => { const t = setInterval(() => { if (!document.hidden && --n <= 0) { clearInterval(t); fn(); } }, 1000); return () => clearInterval(t); };
 class Stockfish {
   constructor() { this.q = Promise.resolve(); }
+  // Throw the worker away. The next job starts a new one.
+  dead(m) { const e = new Error(m), j = this.job, f = this.failStart; this.w?.terminate(); this.w = this.ready = this.job = this.failStart = null; f?.(e); j?.rej(e); }
   start() {
     return this.ready ||= new Promise((res, rej) => {
-      const w = this.w = new Worker('engine/stockfish-19-lite-single.js');
-      w.onerror = e => { this.ready = null; rej(new Error(e.message || 'engine failed')); };
-      w.onmessage = e => { const l = String(e.data); if (l.startsWith('uciok')) { w.postMessage('setoption name Hash value 16'); w.postMessage('isready'); } else if (l.startsWith('readyok')) { w.onmessage = ev => this.line(String(ev.data)); res(); } };
+      const w = this.w = new Worker('engine/stockfish-19-lite-single.js'), off = guard(30, () => this.dead('engine took too long to load'));
+      this.failStart = e => { off(); rej(e); };
+      w.onerror = e => { if (this.w === w) this.dead(e.message || 'engine failed'); };
+      w.onmessage = e => { const l = String(e.data); if (l.startsWith('uciok')) { w.postMessage('setoption name Hash value 16'); w.postMessage('isready'); } else if (l.startsWith('readyok')) { off(); this.failStart = null; w.onmessage = ev => this.line(String(ev.data)); res(); } };
       w.postMessage('uci');
     });
   }
@@ -19,35 +24,41 @@ class Stockfish {
       j.lines[n - 1] = { cp: mate !== null ? (mate > 0 ? 10000 - mate * 10 : -10000 - mate * 10) : cp, mate, depth: g('depth'), pv: l.split(' pv ')[1].trim().split(' ') };
     } else if (l.startsWith('bestmove')) { this.job = null; j.res({ best: l.split(' ')[1], lines: j.lines.filter(Boolean) }); }
   }
-  // Scores are from the side to move. Jobs run one at a time.
+  // Scores are from the side to move. Jobs run one at a time. A job that dies is tried once more on a new worker.
   analyse(fen, { depth = 12, multipv = 1, movetime = 1500 } = {}) {
+    const once = async () => {
+      await this.start();
+      return new Promise((res, rej) => { const off = guard(Math.ceil(movetime / 1000) + 8, () => this.dead('engine stopped answering')); this.job = { lines: [], res: v => { off(); res(v); }, rej: e => { off(); rej(e); } }; this.w.postMessage(`setoption name MultiPV value ${multipv}`); this.w.postMessage('position fen ' + fen); this.w.postMessage(`go depth ${depth} movetime ${movetime}`); });
+    };
     const run = async () => {
       const c = new Chess(fen, { skipValidation: true });
       if (c.isCheckmate()) return { best: null, lines: [{ cp: -10000, mate: 0, pv: [] }] };
       if (c.isDraw() || c.isStalemate()) return { best: null, lines: [{ cp: 0, mate: null, pv: [] }] };
-      await this.start();
-      return new Promise(res => { this.job = { res, lines: [] }; this.w.postMessage(`setoption name MultiPV value ${multipv}`); this.w.postMessage('position fen ' + fen); this.w.postMessage(`go depth ${depth} movetime ${movetime}`); });
+      return once().catch(once);
     };
     const p = this.q.then(run); this.q = p.catch(() => {}); return p;
   }
-  stop() { if (this.job) this.w.postMessage('stop'); }
 }
 export const sf = new Stockfish();
 
 // ---------- Maia-3: human-like move probabilities ----------
 class Maia {
-  constructor() { this.id = 0; this.wait = new Map(); }
+  constructor() { this.id = 0; this.wait = new Map(); this.fails = 0; }
+  dead(m) { const e = new Error(m), f = this.failStart; this.fails++; this.w?.terminate(); this.w = this.ready = this.failStart = null; for (const [, r] of this.wait) r.rej(e); this.wait.clear(); f?.(e); }
   start() {
     return this.ready ||= new Promise((res, rej) => {
-      const w = this.w = new Worker('maia/worker.js', { type: 'module' });
-      const fail = m => { this.failed = true; for (const [, r] of this.wait) r.rej(new Error(m)); this.wait.clear(); rej(new Error(m)); };
+      const w = this.w = new Worker('maia/worker.js', { type: 'module' }), off = guard(45, () => this.dead('bot took too long to load')), fail = m => { if (this.w === w) this.dead(m); };
+      this.failStart = e => { off(); rej(e); };
       w.onerror = e => fail(e.message || 'bot failed to load');
-      w.onmessage = e => { const d = e.data; if (d.ready) res(); else if (d.fatal) fail(d.fatal); else { const r = this.wait.get(d.id); this.wait.delete(d.id); d.error ? r.rej(new Error(d.error)) : r.res(d.probs); } };
-      setTimeout(() => rej(new Error('bot took too long to load')), 45000);
+      w.onmessage = e => { const d = e.data; if (d.ready) { off(); this.failStart = null; res(); } else if (d.fatal) fail(d.fatal); else { const r = this.wait.get(d.id); this.wait.delete(d.id); if (d.error) r?.rej(new Error(d.error)); else { this.fails = 0; r?.res(d.probs); } } };
     });
   }
   // fens: up to 8 recent positions, oldest first, current last. Resolves to [{uci,p}] over legal moves.
-  async probs(fens, elo, oppo) { await this.start(); const id = ++this.id; return new Promise((res, rej) => { this.wait.set(id, { res, rej }); this.w.postMessage({ id, fens: fens.slice(-8), elo, oppo: oppo || elo }); }); }
+  // After three failures in a row it stops trying until the app is reopened, so moves don't keep stalling.
+  async probs(fens, elo, oppo) {
+    const once = async () => { if (this.fails > 2) throw new Error('bot unavailable'); await this.start(); const id = ++this.id; return new Promise((res, rej) => { const off = guard(20, () => this.dead('bot stopped answering')); this.wait.set(id, { res: v => { off(); res(v); }, rej: e => { off(); rej(e); } }); this.w.postMessage({ id, fens: fens.slice(-8), elo, oppo: oppo || elo }); }); };
+    return once().catch(once);
+  }
 }
 export const maia = new Maia();
 
@@ -90,10 +101,10 @@ export async function botMove(bot, fens, sans) {
 }
 function bookMove(bot, fen, sans) {
   if (!bot.book || sans.length > 10) return null;
-  const line = sans.join(' '), opts = bot.book.filter(b => { const a = b.split(' '); return a.length > sans.length && a.slice(0, sans.length).join(' ') === line; });
+  const line = sans.join(' '), opts = bot.book.filter(b => { const a = b.split(' '); if (!sans.length && bot.first && !bot.first.includes(a[0])) return false; return a.length > sans.length && a.slice(0, sans.length).join(' ') === line; });
   if (!opts.length || Math.random() > .92) return null;
   const c = new Chess(fen), san = opts[Math.floor(Math.random() * opts.length)].split(' ')[sans.length];
-  // Never follow the book into a move that simply drops a piece.
-  try { const m = c.move(san); if (see(parseBoard(c.fen()), sqIdx(m.to), other(m.color)) > (m.captured ? VAL[m.captured] : 0)) return null; return m.lan; } catch { return null; }
+  // Never follow the book into a move that simply drops a piece. Pawn gambits are fine.
+  try { const m = c.move(san); if (see(parseBoard(c.fen()), sqIdx(m.to), other(m.color)) >= (m.captured ? VAL[m.captured] : 0) + 2) return null; return m.lan; } catch { return null; }
 }
 export { winPct };

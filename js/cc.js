@@ -2,11 +2,13 @@
 import { Chess } from './util.js';
 import { S, save, did } from './store.js';
 const api = p => fetch('https://api.chess.com/pub/player/' + p).then(r => { if (r.status === 404) throw new Error('chess.com has no player with that name.'); if (!r.ok) throw new Error('chess.com is busy. Try again in a minute.'); return r.json(); });
+// Seconds used on each of the learner's moves, keyed by position in the move list.
+function spentFrom(clocks, me, tc) { const [base, inc] = String(tc || '').split('+').map(Number), out = {}; if (!base) return out; clocks.forEach((t, k) => { out[k * 2 + (me === 'w' ? 0 : 1)] = Math.max(0, Math.round((k ? clocks[k - 1] : base) + (inc || 0) - t)); }); return out; }
 export function fromPgn(pgn, user) {
   const c = new Chess(); c.loadPgn(pgn); const h = c.getHeaders(), u = (user || '').toLowerCase(), me = h.Black?.toLowerCase() === u ? 'b' : 'w', w = h.Result === '1-0' ? 1 : h.Result === '0-1' ? 0 : .5, sans = c.history();
   if (!sans.length) throw new Error('No moves found in that text.'); if (h.FEN || h.SetUp) throw new Error('Only games from the normal starting position can be read.');
   const cl = [...pgn.matchAll(/%clk (\d+):(\d+):([\d.]+)/g)].map(m => +m[1] * 3600 + +m[2] * 60 + +m[3]), mine = cl.filter((_, i) => (i % 2 === 0) === (me === 'w'));
-  return { me, score: me === 'w' ? w : 1 - w, sans, opp: (me === 'w' ? h.Black : h.White) || 'Opponent', oppElo: (me === 'w' ? h.BlackElo : h.WhiteElo) || '', elo: +(me === 'w' ? h.WhiteElo : h.BlackElo) || 0, how: h.Termination || '', opening: (h.ECOUrl || '').split('/').pop().replace(/-/g, ' ').replace(/\d.*$/, '').trim(), tc: h.TimeControl || '', left: mine.length ? Math.round(mine[mine.length - 1]) : null, date: h.UTCDate || h.Date || '' };
+  return { me, score: me === 'w' ? w : 1 - w, sans, opp: (me === 'w' ? h.Black : h.White) || 'Opponent', oppElo: (me === 'w' ? h.BlackElo : h.WhiteElo) || '', elo: +(me === 'w' ? h.WhiteElo : h.BlackElo) || 0, how: h.Termination || '', opening: (h.ECOUrl || '').split('/').pop().replace(/-/g, ' ').replace(/\d.*$/, '').trim(), tc: h.TimeControl || '', spent: spentFrom(mine, me, h.TimeControl), left: mine.length ? Math.round(mine[mine.length - 1]) : null, date: h.UTCDate || h.Date || '' };
 }
 export async function sync(max = 20) {
   const u = encodeURIComponent(S.user.trim().toLowerCase()); if (!u) throw new Error('Add your chess.com username first.'); if (!navigator.onLine) throw new Error('You’re offline. This is the one screen that needs a connection.');

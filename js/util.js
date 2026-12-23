@@ -63,11 +63,18 @@ export function numbered(fen, sans) {
   return s.trim();
 }
 export function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2600); }
+// A yes/no question. Resolves true only for the main button.
+export function ask(title, text, yes, no = 'Cancel') {
+  return new Promise(res => {
+    const d = document.createElement('dialog'); d.className = 'notes'; d.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="foot"><button class="btn" data-a="n">${esc(no)}</button><button class="btn main" data-a="y">${esc(yes)}</button></div>`; let v = false;
+    d.addEventListener('click', e => { const a = e.target.dataset?.a; if (a) { v = a === 'y'; d.close(); } }); d.addEventListener('close', () => { d.remove(); res(v); }); document.body.append(d); d.showModal();
+  });
+}
 let actx;
 export function sound(kind, on = true) {
   if (!on) return;
   try {
-    actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
+    actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume();
     const notes = { move: [[190, 0, .05]], capture: [[140, 0, .07], [220, .02, .05]], good: [[523, 0, .09], [784, .08, .14]], bad: [[196, 0, .13], [155, .1, .16]], win: [[523, 0, .1], [659, .1, .1], [784, .2, .1], [1047, .3, .25]] }[kind] || [];
     for (const [f, t, d] of notes) { const o = actx.createOscillator(), g = actx.createGain(); o.type = kind === 'move' || kind === 'capture' ? 'triangle' : 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.16, actx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime + t + d); o.connect(g).connect(actx.destination); o.start(actx.currentTime + t); o.stop(actx.currentTime + t + d); }
   } catch {}

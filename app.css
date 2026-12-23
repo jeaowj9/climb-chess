@@ -114,3 +114,10 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}input,
 .notes{border:0;border-radius:22px;background:var(--card);color:var(--ink);padding:18px;width:min(440px,calc(100vw - 24px));margin:calc(env(safe-area-inset-top) + 12px) auto auto;box-shadow:0 12px 40px #0006}.notes::backdrop{background:#0007}.notes h2{font-size:21px;margin:0 0 10px}.notes textarea{resize:none;font-size:17px}.notes .foot{padding:0;display:flex;gap:10px}.notes .btn{padding:0 10px}.notes .wide{margin-top:10px;width:100%}
 [hidden]{display:none!important}
 a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none}
+
+.caps{display:flex;justify-content:space-between;align-items:center;height:22px;padding:0 12px;margin-top:-4px;overflow:hidden}.caps span{display:flex;align-items:center}.caps img{width:20px;height:20px;margin-right:-6px}.caps b{margin-left:11px;font:700 14px var(--round);color:var(--dim)}
+.hist{display:flex;align-items:center;gap:1px;overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -6px}.hist::-webkit-scrollbar{display:none}.hist span{padding-left:7px;flex:none}.hist button{flex:none;border:0;background:none;color:inherit;min-height:40px;padding:0 6px;border-radius:9px;font:inherit}.hist [aria-current]{background:var(--ink);color:var(--bg)}
+.panel h2 .evn{font:700 16px var(--round);color:var(--dim);margin-left:6px}
+/* White's share is always the light part, whichever colour you play. */
+.evb.b{background:#FBEFD9}.evb.b i{background:#17302B}.evb.w{background:#17302B}.evb.w i{background:#FBEFD9}.evb{border-color:var(--dim)}
+.cap[data-off2]{margin:-6px 0 12px}

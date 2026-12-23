@@ -10,6 +10,7 @@ ONNX Runtime Web 1.31.1: Microsoft. MIT. https://github.com/microsoft/onnxruntim
 chess.js 1.4.0: Jeff Hlywa. BSD-2-Clause. https://github.com/jhlywa/chess.js
 Puzzles: Lichess open database, CC0. https://database.lichess.org  Subset selected by the open-chess project.
 Pieces: RhosGFX, CC0, from the Lichess repository.
+(The queen was redrawn for this app, and is released under CC0 too.)
 Licence texts: https://www.gnu.org/licenses/agpl-3.0.txt  https://www.gnu.org/licenses/gpl-3.0.txt  https://opensource.org/license/mit  https://opensource.org/license/bsd-2-clause
 
 This app isn't connected with or endorsed by chess.com or Lichess.

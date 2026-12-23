@@ -33,32 +33,35 @@ export function explain(before, uci, best, reply) {
   else if (drop >= 6 && rep) {
     const t = sqIdx(rep.slice(2, 4)), victim = bA[t], ca = new Chess(after), rm = ca.move(uciMove(rep)), bR = parseBoard(ca.fen());
     // material after the engine's short line, from our side
-    const line = new Chess(after); for (const u of reply.pv.slice(0, 5)) { try { line.move(uciMove(u)); } catch { break; } }
-    const sgn = us === 'w' ? 1 : -1, lost = sgn * (material(bA) - material(parseBoard(line.fen())));
-    const gain = victim ? see(bA, t, other(us)) : 0, ft = forkTargets(bR, rm.to), pin = pinOf(bR, rm.to), wasPin = pinOf(bB, rm.from);
+    // Counted only after our own replies, and followed until the captures stop, so a pending recapture is never missed.
+    const line = new Chess(after), sgn = us === 'w' ? 1 : -1; let end = after, plies = 0, k = 0;
+    for (const u of reply.pv) { if (k >= 6 && k % 2 === 0 && line.get(u.slice(2, 4))?.type === undefined) break; if (k >= 12) break; try { line.move(uciMove(u)); } catch { break; } if (++k % 2 === 0) { end = line.fen(); plies = k; } }
+    const lost = plies ? sgn * (material(bB) - material(parseBoard(end))) : 0;
+    const took = m.captured && m.to === rm.to ? VAL[m.captured] : 0, gain = victim ? see(bA, t, other(us)) - took : 0, ft = forkTargets(bR, rm.to), pin = pinOf(bR, rm.to), wasPin = pinOf(bB, rm.from);
     const bt = bestUci && bB[sqIdx(bestUci.slice(2, 4))], bestGain = bt ? see(bB, sqIdx(bestUci.slice(2, 4)), us) : 0;
     if (victim && gain >= 2) {
       const defended = attackers(bA, t, us).length, moved = m.to === rm.to; r.tag = moved || !defended ? 'hung' : 'badtrade';
       r.text = moved ? `Your ${NICE(victim)} isn’t safe on ${rm.to}. ${repSan} takes it${defended ? ', and you lose more than you get back' : ' and nothing takes back'}.` : `This leaves your ${NICE(victim)} on ${rm.to} to be taken. ${repSan} wins it${defended ? ' even though it’s guarded' : ', because nothing guards it'}.`;
-    } else if (ft.length >= 2 && lost >= 1) { r.tag = 'allowedFork'; r.text = `${repSan} is a fork: one ${NICE(rm.piece)} attacks your ${list(ft.map(f => NICE(f.p)))} at once.`; }
+    } else if (ft.length >= 2 && lost >= 1 && !see(bR, sqIdx(rm.to), us)) { r.tag = 'allowedFork'; r.text = `${repSan} is a fork: one ${NICE(rm.piece)} attacks your ${list(ft.map(f => NICE(f.p)))} at once.`; }
     else if (pin && !wasPin && lost >= 1) { r.tag = 'allowedPin'; r.text = `${repSan} pins your ${NICE(pin.p)} to your ${NICE(pin.q)}, so it can’t move safely.`; }
     else if (bestGain >= 2 && lost < 2) { r.tag = 'missedFree'; r.text = `There was a ${NICE(bt)} to win on ${bestUci.slice(2, 4)}: ${bestSan}.`; r.arrows = [[bestUci.slice(0, 2), bestUci.slice(2, 4), 'good']]; }
     else {
       const cb = new Chess(before), bm = cb.move(uciMove(bestUci)), bf = forkTargets(parseBoard(cb.fen()), bm.to);
       if (bf.length >= 2 && lost < 2) { r.tag = 'missedFork'; r.text = `${bestSan} was a fork, hitting the ${list(bf.map(f => NICE(f.p)))} together.`; r.arrows = [[bestUci.slice(0, 2), bestUci.slice(2, 4), 'good']]; }
-      else if (lost >= 2) { r.tag = 'allowedTactic'; r.text = `After ${repSan} you lose material a move or two later: ${sanLine(after, reply.pv, 5).join(' ')}.`; }
+      else if (lost >= 2) { r.tag = 'allowedTactic'; r.text = `After ${repSan} you lose material a move or two later: ${sanLine(after, reply.pv, plies).join(' ')}.`; }
       else if (cpBest > 150 && drop >= 12) { r.tag = 'tactic'; r.text = `${bestSan} was much stronger: ${sanLine(before, best.pv, 5).join(' ')}.`; r.arrows = [[bestUci.slice(0, 2), bestUci.slice(2, 4), 'good']]; }
-      else { r.tag = 'plan'; r.text = `${bestSan} kept more of your position. ${planHint(before, bestUci)}`; r.arrows = [[bestUci.slice(0, 2), bestUci.slice(2, 4), 'good']]; }
+      else { r.tag = 'plan'; r.text = `Better was ${bestSan}. ${planHint(before, bestUci).replace(/^It’s /, 'That’s ').replace(/^It /, 'That move ')}`; r.arrows = [[bestUci.slice(0, 2), bestUci.slice(2, 4), 'good']]; }
     }
   }
   return r;
 }
 // The verdict shown after each of the learner's moves: [symbol, name, colour class].
-export const VERDICTS = { best: ['★', 'Best move', 'v-good'], great: ['✓', 'Excellent', 'v-good'], good: ['✓', 'Good move', 'v-good'], forced: ['✓', 'Only legal move', 'v-dim'], slack: ['?!', 'Slip', 'v-warn'], inaccuracy: ['?!', 'Inaccuracy', 'v-warn'], mistake: ['?', 'Mistake', 'v-poor'], blunder: ['??', 'Blunder', 'v-bad'] };
+export const VERDICTS = { mate: ['★', 'Checkmate', 'v-good'], best: ['★', 'Best move', 'v-good'], great: ['✓', 'Excellent', 'v-good'], good: ['✓', 'Good move', 'v-good'], forced: ['✓', 'Only legal move', 'v-dim'], slack: ['?!', 'Slip', 'v-warn'], inaccuracy: ['?!', 'Inaccuracy', 'v-warn'], mistake: ['?', 'Mistake', 'v-poor'], blunder: ['??', 'Blunder', 'v-bad'] };
 // e comes from explain(). Winning chances barely move in a won or lost game, so big material slips there are caught separately.
 export function verdict(e, uci, before, best, reply) {
   if (new Chess(before).moves().length === 1) return { g: 'forced', text: '' };
   if (uci === e.bestUci) return { g: 'best', text: '' };
+  if (reply.mate > 0 && !(best.mate < 0) && e.drop < 6) return { g: 'mistake', text: `You were already losing, but this allows checkmate${reply.mate > 1 ? ` in ${reply.mate}` : ' next move'}. Look at ${e.bestSan}.` };
   if (e.grade !== 'best' && e.grade !== 'good') {
     const strong = e.tag === 'plan' && e.grade !== 'inaccuracy' && e.reply[0] ? `This lets them play ${sanLine(e.after, [e.reply[0]])[0]}, which is strong. ` : '';
     return { g: e.grade, text: strong + e.text };
@@ -73,6 +76,7 @@ const recent = []; const vary = a => { const f = a.filter(x => !recent.includes(
 // Why a move is good, in one sentence.
 export function planHint(fen, uci) {
   const c = new Chess(fen), n = +fen.split(' ')[5], m = c.move(uciMove(uci)), home = m.color === 'w' ? '1' : '8', p = NAME[m.piece];
+  if (m.promotion) return vary([`It turns your pawn into a ${NAME[m.promotion]}.`, `Your pawn makes it and becomes a ${NAME[m.promotion]}.`]);
   if (m.san.startsWith('O-O')) return vary(['It gets your king safe and brings a rook out.', 'Your king leaves the middle and a rook joins the game.', 'Two jobs in one: a safer king and a busier rook.']);
   if (m.captured) return vary(['It takes material or recaptures cleanly.', 'The capture works out in your favour.', 'Count it up and the capture is worth it.']);
   if ('nb'.includes(m.piece) && m.from[1] === home) return vary(['It brings a new piece into the game.', `Your ${p} was doing nothing at the back. Now it’s helping.`, 'It gets another piece out, ready for the fight.']);
@@ -80,14 +84,19 @@ export function planHint(fen, uci) {
   if (m.san.includes('+')) return vary(['The check comes with a gain.', 'It’s check, so they have to answer it on your terms.']);
   if (m.piece === 'r') return vary(['It puts the rook on a more useful line.', 'Rooks need open lines, and this one is better.', 'It gives your rook a real job.']);
   if (m.piece === 'k') return vary(['It puts the king on a better square.', 'Your king is better placed there.']);
+  if (m.piece === 'p' && n >= 15 && passed(parseBoard(fen), sqIdx(m.from), m.color)) return vary(['It brings your passed pawn closer to becoming a queen.', 'Nothing can block that pawn easily, so every step counts.']);
   if (m.piece === 'p') return vary(['The pawn move improves your structure or takes away a square.', 'A small pawn move that makes the position easier to play.', 'It takes a useful square away from them or gives your pieces room.']);
   return vary([`It puts your ${p} on a better square.`, `Your ${p} does more from there.`, `It gives your ${p} a better job.`]);
 }
+// No enemy pawn ahead of it, on its own file or the ones beside it.
+function passed(b, i, c) { const x = i % 8, y = i >> 3; return !b.some((p, j) => p === (c === 'w' ? 'p' : 'P') && Math.abs(j % 8 - x) <= 1 && (c === 'w' ? (j >> 3) < y : (j >> 3) > y)); }
 // First hint: names the piece and what to think about, without giving the move away.
 export function firstHint(fen, uci, mate) {
-  const c = new Chess(fen), us = c.turn(), b = parseBoard(fen), m = c.move(uciMove(uci)), a = parseBoard(c.fen()), p = NAME[m.piece], home = us === 'w' ? '1' : '8', from = sqIdx(m.from), own = `your ${p} on ${m.from}`;
+  const c0 = new Chess(fen), c = new Chess(fen), us = c.turn(), b = parseBoard(fen), n = +fen.split(' ')[5], m = c.move(uciMove(uci)), a = parseBoard(c.fen()), p = NAME[m.piece], home = us === 'w' ? '1' : '8', from = sqIdx(m.from), own = `your ${p} on ${m.from}`;
   const lead = vary([`Look at ${own}.`, `Try ${own}.`, `The piece to move is ${own}.`, `Think about ${own}.`]);
   const think = mate > 0 ? ['There’s a forced checkmate here.', 'Their king can’t get away if you’re exact.', 'You can force checkmate from here.']
+    : m.promotion ? ['How close is it to becoming a queen?', 'What happens if it reaches the end?']
+    : c0.inCheck() ? (m.piece === 'k' ? ['You’re in check. Where can your king go?', 'You’re in check. Which square is out of reach?'] : ['You’re in check. This piece has the answer.', 'You’re in check. Can it block or capture?'])
     : m.san.startsWith('O-O') ? ['Is it happy staying in the middle?', 'How could it get somewhere safer?', 'Which move helps it and a rook together?']
     : see(b, from, other(us)) > 0 ? ['It’s in danger where it is.', 'They’re threatening to win it.', 'It can’t stay there safely.']
     : m.captured && see(b, sqIdx(m.to), us) >= 1 ? ['Something of theirs is there to be won.', 'What can it take for free, or for a profit?', 'One of their pieces isn’t guarded well enough.']
@@ -95,7 +104,8 @@ export function firstHint(fen, uci, mate) {
     : forkTargets(a, m.to).length >= 2 ? ['Can it attack two things at once?', 'One square hits two targets. Which one?', 'Look for a double attack.']
     : m.san.includes('+') ? ['Does it have a useful check?', 'A check would force them to respond. Is it any good?', 'Look at its checks first.']
     : 'nb'.includes(m.piece) && m.from[1] === home ? ['It’s still on the back row. Where should it go?', 'It isn’t helping yet. Which square changes that?', 'Bring it out. Which square controls the most?', 'What’s its most active safe square?']
-    : m.piece === 'p' && 'cdef'.includes(m.to[0]) ? ['Can it claim some of the centre?', 'How could it help you control the middle?', 'What would it open up for your other pieces?', 'Would pushing it make their pieces less comfortable?']
+    : m.piece === 'p' && n >= 15 && passed(b, from, us) ? ['No enemy pawn can stop it. What should it do?', 'How far can it run?']
+    : m.piece === 'p' && 'cdef'.includes(m.to[0]) && n < 15 ? ['Can it claim some of the centre?', 'How could it help you control the middle?', 'What would it open up for your other pieces?', 'Would pushing it make their pieces less comfortable?']
     : m.piece === 'p' ? ['What square could it take away from them?', 'Would moving it give your pieces more room?', 'A small push can matter here. Why?']
     : m.piece === 'r' ? ['Which open line would suit it?', 'Where would it see the most of the board?', 'Which file needs it most?']
     : m.piece === 'k' ? ['Where would it be safest, or most useful?', 'Does it have a better square?', 'Which step helps it most?']

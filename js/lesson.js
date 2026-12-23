@@ -31,16 +31,17 @@ export const STEPS = {
   async drill(st, s, ctx) { let ok = 0; const ps = await pickPuzzles(s.theme, s.n, s.lo, s.hi); for (const [i, p] of ps.entries()) { ctx.sub?.(i / ps.length); const r = await bankPuzzle(st, p, { reveal: s.theme !== 'mixed', intro: `Puzzle ${i + 1} of ${ps.length}, from a real game.` }); if (r.ok) ok++; } return ok >= ps.length * .6; },
   async safe(st, s, ctx) {
     const { safe } = await drills(); const set = shuffle(safe.filter(x => x[4] <= S.rating + 350)).slice(0, s.n); let ok = 0;
-    for (const [i, x] of set.entries()) {
-      ctx.sub?.(i / set.length); const isBad = Math.random() < .5, u = isBad ? x[1] : x[3], c = new Chess(x[0]), side = c.turn(), san = sanLine(x[0], [u])[0];
+    for (const [i, x] of set.entries()) { ctx.sub?.(i / set.length); if (await STEPS.safe1(st, { x })) ok++; else addCard({ id: 's' + x[0], step: { t: 'safe1', x }, src: 'Lesson' }); }
+    return ok >= set.length * .7;
+  },
+  async safe1(st, { x }) {
+      const isBad = Math.random() < .5, u = isBad ? x[1] : x[3], c = new Chess(x[0]), side = c.turn(), san = sanLine(x[0], [u])[0];
       setup(st, { fen: x[0], side, a: [[u.slice(0, 2), u.slice(2, 4), 'key']] });
       st.text(`<h2>Safe or not?</h2><p>You’re ${sideName(side)} and want to play <b>${esc(san)}</b>. Look for their best check or capture first.</p>`);
-      const ans = await new Promise(r => st.foot([{ label: 'Not safe', go: () => r(true) }, { label: 'Safe', go: () => r(false) }])), right = ans === isBad; if (right) ok++;
+      const ans = await new Promise(r => st.foot([{ label: 'Not safe', go: () => r(true) }, { label: 'Safe', go: () => r(false) }])), right = ans === isBad;
       c.move(uciMove(u)); st.board.arrows(); st.board.set(c.fen(), { last: [u.slice(0, 2), u.slice(2, 4)] }); sound(right ? 'good' : 'bad', S.set.sound); let why = 'Nothing goes wrong after it. Not every move is a trap, and it’s just as useful to know when you’re fine.';
       if (isBad) { await sleep(450); const r = x[2], rs = sanLine(c.fen(), [r])[0]; st.board.arrows([[r.slice(0, 2), r.slice(2, 4), 'bad']]); why = `${rs} punishes it.`; try { const [b, q] = [await sf.analyse(x[0], { depth: 10, movetime: 400 }), await sf.analyse(c.fen(), { depth: 10, movetime: 400 })]; const e = explain(x[0], u, b.lines[0], q.lines[0]); if (e.text && e.tag !== 'plan') why = e.text; } catch {} }
-      st.text(`<h2 class="${right ? 'good' : 'badt'}">${right ? 'Correct' : 'Not this time'}: ${isBad ? 'it loses something' : 'it’s safe'}</h2><p>${esc(why)}</p>`, right ? 'ok' : ''); await st.next('Next');
-    }
-    return ok >= set.length * .7;
+      st.text(`<h2 class="${right ? 'good' : 'badt'}">${right ? 'Correct' : 'Not this time'}: ${isBad ? 'it loses something' : 'it’s safe'}</h2><p>${esc(why)}</p>`, right ? 'ok' : ''); await st.next('Next'); return right;
   },
   async loose(st, s, ctx) {
     const all = shuffle((await puzzles()).filter(p => p[3] < 1100)); let done = 0, ok = 0;
@@ -52,7 +53,7 @@ export const STEPS = {
   },
   async op(st, s) { return runLine(st, LINES.find(l => l.id === s.id), true); },
   async play(st, s) { for (;;) { const r = await playOut(st, s); if (r === 'skip') return false; if (r) return true; } },
-  async convert(st, s) { const { convert } = await drills(); for (let i = 0; i < s.n; i++) { const [fen, m] = pick(convert); const r = await STEPS.play(st, { fen, goal: 'win', text: `From a real game. You’re about ${m} points of material ahead. Bring it home.`, elo: Math.min(1100, S.bot + 200) }); if (!r) return false; } return true; },
+  async convert(st, s) { const { convert } = await drills(); for (let i = 0; i < s.n; i++) { const [fen, m] = pick(convert); const r = await STEPS.play(st, { fen, goal: 'win', text: `From a real game. You’re ${sideName(fen.split(' ')[1])}, about ${m} points of material ahead. Bring it home.`, elo: Math.min(1100, S.bot + 200) }); if (!r) return false; } return true; },
 };
 async function solve(st, s, seq, sols) {
   const b = st.board; setup(st, { ...s, a: null, m: s.m, side: s.side || s.fen.split(' ')[1] }); const c = new Chess(s.fen), me = c.turn(); let i = 0, first = true, hints = 0; const ask = md(s.text), accept = sols.map(x => new Chess(s.fen).move(x).lan), mate = seq[seq.length - 1].includes('#');
@@ -120,9 +121,11 @@ async function playOut(st, s) {
 }
 function explainSlip(fen, u, r) { const rs = r.best ? sanLine(new Chess(fen).move(uciMove(u)).after, [r.best])[0] : ''; return rs ? `${rs} was the problem. Look for their best reply before you move.` : 'Look for their best reply before you move.'; }
 
+// A missed question goes into the review deck. Its wording is stored with it, so later edits to a lesson can't break it.
+const missed = (id, step) => { if (['quiz', 'tap', 'find', 'line'].includes(step.t)) addCard({ id: 'l' + id, step, src: 'Lesson' }); };
 export async function runLesson(root, unit, les, onExit) {
   const st = new Stage(root, { title: les.name, onBack: onExit }), N = les.steps.length; let good = 0;
-  for (const [i, s] of les.steps.entries()) { st.progress(i / N); const r = await STEPS[s.t](st, s, { sub: f => st.progress((i + f) / N) }); if (!st.alive) return; if (r) good++; }
+  for (const [i, s] of les.steps.entries()) { st.progress(i / N); const r = await STEPS[s.t](st, s, { sub: f => st.progress((i + f) / N) }); if (!st.alive) return; if (r) good++; else missed(unit.id + '.' + les.id + '.' + i, s); }
   st.progress(1); const stars = good >= N ? 3 : good >= N * .7 ? 2 : 1, key = unit.id + '.' + les.id, old = S.lessons[key]?.stars || 0; S.lessons[key] = { stars: Math.max(old, stars), at: Date.now() }; did('lesson'); sound('win', S.set.sound);
   st.board.movable = null; st.board.arrows(); st.board.setMarks();
   st.text(`<h2 class="good">Lesson done</h2><p class="stars" aria-label="${stars} of 3 stars">${'★'.repeat(stars)}<span>${'★'.repeat(3 - stars)}</span></p><p>${stars === 3 ? 'Clean all the way through.' : 'Anything you missed will come back in your reviews.'}</p>`, 'ok'); await st.next('Finish'); onExit();
@@ -134,13 +137,13 @@ export async function runTest(root, unit, onExit) {
   const quizzes = shuffle(unit.lessons.flatMap(l => l.steps).filter(s => ['quiz', 'tap', 'find'].includes(s.t)));
   for (let i = 0; i < N; i++) {
     st.progress(i / N); const k = kinds[i % kinds.length]; let r;
-    if (k === 'safe') r = await STEPS.safe(st, { n: 1 }, {}); else if (k === 'strategy' || (k === 'convert' && i < N - 1)) { const q = quizzes[i % quizzes.length]; r = await STEPS[q.t](st, q); }
+    if (k === 'safe') r = await STEPS.safe(st, { n: 1 }, {}); else if (k === 'strategy' || (k === 'convert' && i < N - 1)) { const q = quizzes[i % quizzes.length]; r = await STEPS[q.t](st, q); if (st.alive && !r) missed(unit.id + '.t.' + (q.text || '').slice(0, 40), q); }
     else if (k === 'convert') r = await STEPS.convert(st, { n: 1 }); else if (k === 'openings') r = await openingQuestion(st);
     else r = (await bankPuzzle(st, (await pickPuzzles(k, 1, 600, 1150, taken))[0], { intro: `Question ${i + 1} of ${N}.` })).ok;
     if (!st.alive) return; if (r) ok++;
   }
-  st.progress(1); const pass = ok >= need; const t = (S.tests[unit.id] ||= { best: 0 }); t.best = Math.max(t.best, ok); if (pass) t.pass = Date.now(); did('lesson'); sound(pass ? 'win' : 'bad', S.set.sound);
-  st.text(`<h2 class="${pass ? 'good' : 'badt'}">${ok} out of ${N}${pass ? ', passed' : ''}</h2><p>${pass ? 'On to the next unit.' : `You need ${need}. The ones you missed are in your review deck. Come back tomorrow, once you’ve seen them again.`}</p>`, pass ? 'ok' : ''); await st.next('Finish'); onExit();
+  st.progress(1); const pass = ok >= need; const t = (S.tests[unit.id] ||= { best: 0 }); t.best = Math.max(t.best, ok); if (pass) t.pass = Date.now(); else t.at = Date.now(); did('lesson'); sound(pass ? 'win' : 'bad', S.set.sound);
+  st.text(`<h2 class="${pass ? 'good' : 'badt'}">${ok} out of ${N}${pass ? ', passed' : ''}</h2><p>${pass ? 'On to the next unit.' : `You need ${need}. Carry on with the next unit. This test comes back in a few days, once you’ve seen your misses again.`}</p>`, pass ? 'ok' : ''); await st.next('Finish'); onExit();
 }
 async function openingQuestion(st) {
   const l = pick(LINES), side = GROUPS.find(g => g.id === l.g).side, ms = parseLine(l.m), idx = ms.map((_, i) => i).filter(i => (i % 2 === 0) === (side === 'w') && i > 2), at = pick(idx), c = new Chess(); for (let i = 0; i < at; i++) c.move(ms[i].san);

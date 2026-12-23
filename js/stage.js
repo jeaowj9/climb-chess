@@ -1,6 +1,6 @@
 import { Board } from './board.js';
-import { Chess, $, esc, sleep, uciMove, other, sound, parseBoard, sqIdx, NAME, sanLine, numbered } from './util.js';
-import { S, puzzleResult, addCard } from './store.js';
+import { Chess, $, esc, winPct, sleep, uciMove, other, sound, parseBoard, sqIdx, NAME, sanLine, numbered } from './util.js';
+import { S, puzzleResult, addCard, TAG_THEME } from './store.js';
 import { sf } from './engine.js';
 import { explain } from './coach.js';
 export function md(t) {
@@ -12,15 +12,17 @@ export const back = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none"
 // A full-screen board with a text panel and a row of buttons.
 export class Stage {
   constructor(root, { title, onBack }) {
-    this.alive = true;
+    Stage.current?.kill(); Stage.current = this; this.alive = true; this.bye = [];
     root.innerHTML = `<section class="stage"><header class="sthead"><button class="ico" data-back aria-label="Back">${back}</button><div class="stt"><h1></h1><div class="bar"><i></i></div></div></header><div class="stbody"><div class="bwrap"><div class="top"></div><div class="bd"></div><div class="bot"></div></div><div class="side"><div class="panel" aria-live="polite"></div><div class="foot"></div></div></div></section>`;
     this.root = root.firstElementChild; this.h1 = $('h1', this.root); this.h1.textContent = title; this.barEl = $('.bar i', this.root); this.panel = $('.panel', this.root); this.footEl = $('.foot', this.root); this.top = $('.top', this.root); this.bot = $('.bot', this.root);
     this.board = new Board($('.bd', this.root)); $('[data-back]', this.root).onclick = () => { this.alive = false; onBack(); };
     this.progress(null); document.body.classList.add('staged');
   }
+  // Stops everything on this screen. Called when another screen opens, including by swiping back.
+  kill() { this.alive = false; const f = this.bye; this.bye = []; f.forEach(x => x()); if (Stage.current === this) Stage.current = null; }
   progress(f) { this.barEl.parentElement.hidden = f === null; this.barEl.style.width = (f || 0) * 100 + '%'; }
   text(html, cls = '') { this.panel.className = 'panel ' + cls; this.panel.innerHTML = html; this.panel.scrollTop = 0; }
-  foot(btns) { this.footEl.innerHTML = ''; for (const b of btns.filter(Boolean)) { const e = document.createElement('button'); e.className = 'btn ' + (b.kind || ''); e.textContent = b.label; if (b.disabled) e.disabled = true; e.onclick = () => b.go(e); this.footEl.append(e); } }
+  foot(btns) { this.footEl.innerHTML = ''; for (const b of btns.filter(Boolean)) { const e = document.createElement('button'); e.className = 'btn ' + (b.kind || ''); e.textContent = b.label; if (b.disabled) e.disabled = true; if (b.aria) e.setAttribute('aria-label', b.aria); e.onclick = () => b.go(e); this.footEl.append(e); } }
   // Resolves when the learner presses the main button.
   next(label = 'Continue', extra = []) { return new Promise(r => this.foot([...extra, { label, kind: 'main', go: () => r() }])); }
 }
@@ -43,6 +45,7 @@ export const THEMES = {
   advancedPawn: ['Passed pawn', 'How close is that pawn to becoming a queen?', 'A pawn near the end is worth a lot.'],
   endgame: ['Endgame', 'Checks and captures first, then your most active move.', 'Simple and accurate.'],
 };
+const OWN = ['Your game', 'Checks and captures first. If there are none, which piece is doing the least?', 'A better move than the one you played.'];
 const ORDER = Object.keys(THEMES);
 export const themeOf = s => { const t = s.split(' '); return ORDER.find(k => t.includes(k)) || 'endgame'; };
 export const sideName = c => (c === 'w' ? 'White' : 'Black');
@@ -51,15 +54,15 @@ export const sideName = c => (c === 'w' ? 'White' : 'Black');
 // Resolves {ok, first}. ok is true only when solved first time with no strong hint.
 export async function runPuzzle(st, job, { reveal = false, intro = '' } = {}) {
   const b = st.board, c = new Chess(job.fen); let i = 0, clean = true, hints = 0, tries = 0;
-  const me = job.direct ? c.turn() : other(c.turn()), th = themeOf(job.themes || 'endgame'), info = THEMES[th];
+  const me = job.direct ? c.turn() : other(c.turn()), th = themeOf(job.themes || 'endgame'), own = job.src === 'Your game', info = own ? THEMES[TAG_THEME[job.tag]] || OWN : THEMES[th];
   b.movable = null; b.side = me; b.drawSquares(); b.arrows(); b.setMarks(); b.set(c.fen(), { anim: false });
   const ask = `<h2>${sideName(me)} to move</h2><p>${reveal ? `<span class="tag">${info[0]}</span> ` : ''}${intro || 'Find the best move.'}</p>`;
   st.text(ask); st.foot([]);
   if (!job.direct) { await sleep(550); if (!st.alive) return new Promise(() => {}); const m = c.move(uciMove(job.moves[i++])); b.set(c.fen(), { last: [m.from, m.to] }); sound('move', S.set.sound); }
   return new Promise(res => {
-    const finish = async () => {
+    const finish = async (also = '') => {
       b.movable = null; const ok = clean; sound('good', S.set.sound);
-      st.text(`<h2 class="good">${ok ? 'Right first time' : 'Got there'}</h2><p>${esc(job.note || info[2])}</p><p class="line">${esc(numbered(job.fen, sanLine(job.fen, job.moves, 9)))}</p>`, 'ok');
+      st.text(`<h2 class="good">${ok ? 'Right first time' : 'Got there'}</h2><p>${esc(also || job.note || info[2])}</p><p class="line">${esc(numbered(job.fen, sanLine(job.fen, job.moves, 9)))}</p>`, 'ok');
       await st.next('Next'); res({ ok });
     };
     const foot = () => st.foot([{ label: hints === 0 ? 'Hint' : hints === 1 ? 'Which piece?' : 'Show move', go: hint }]);
@@ -71,10 +74,12 @@ export async function runPuzzle(st, job, { reveal = false, intro = '' } = {}) {
       foot();
     };
     b.onMove = async mv => {
-      const want = job.moves[i], d = new Chess(mv.fen), right = mv.uci === want || d.isCheckmate(); b.setMarks(); b.arrows();
+      const want = job.moves[i], d = new Chess(mv.fen); let right = mv.uci === want || d.isCheckmate(), also = ''; b.setMarks(); b.arrows();
+      // In your own games, and when stopping a threat, several moves can be good, so anything about as strong as the engine's choice counts.
+      if (!right && (own || job.open) && job.moves.length === 1) { b.movable = null; st.text(ask + '<p class="hint">Checking that…</p>'); try { const x = await sf.analyse(c.fen(), { depth: 12, movetime: 600 }), y = await sf.analyse(mv.fen, { depth: 12, movetime: 600 }); right = winPct(x.lines[0].cp) - winPct(-y.lines[0].cp) < (own ? 5 : 8); } catch {} if (!st.alive) return; if (right) also = `${mv.san} works too. The engine’s first choice was ${sanLine(job.fen, [want])[0]}. `; }
       if (right) {
         c.move(uciMove(mv.uci)); i++; sound(mv.captured ? 'capture' : 'move', S.set.sound); b.setMarks({ [mv.to]: 'good' }); hints = Math.min(hints, 0);
-        if (i >= job.moves.length || d.isCheckmate()) return finish();
+        if (i >= job.moves.length || d.isCheckmate()) return finish(also);
         b.movable = null; await sleep(420); if (!st.alive) return; const m = c.move(uciMove(job.moves[i++])); b.set(c.fen(), { last: [m.from, m.to] }); b.setMarks(); sound(m.captured ? 'capture' : 'move', S.set.sound); b.movable = me; st.text(ask + '<p class="hint">Good. Keep going.</p>'); foot();
       } else {
         clean = false; tries++; const fen = c.fen(); b.movable = null; b.setMarks({ [mv.to]: 'bad' }); sound('bad', S.set.sound); st.text(ask + `<p class="hint bad">${esc(mv.san)} isn’t it. Checking why…</p>`);
@@ -86,8 +91,8 @@ export async function runPuzzle(st, job, { reveal = false, intro = '' } = {}) {
     b.movable = me; foot();
   });
 }
-export const fromPz = p => ({ id: p[0], fen: p[1], moves: p[2].split(' '), rating: p[3], themes: p[4], direct: false });
+export const fromPz = p => ({ id: p[0], fen: p[1], moves: p[2].split(' '), rating: p[3], themes: p[4], direct: p[0].startsWith('D!'), open: p[0].startsWith('D!') }); // D! = stop the threat: you move first, and any move that holds counts
 // Puzzle from the bank: rated, and missed ones go into the review deck.
 export async function bankPuzzle(st, p, o) {
-  const r = await runPuzzle(st, fromPz(p), o); puzzleResult(p, r.ok); if (!r.ok) addCard({ id: 'p' + p[0], fen: p[1], moves: p[2].split(' '), themes: p[4], direct: false, src: 'Puzzle' }); return r;
+  const r = await runPuzzle(st, fromPz(p), o); puzzleResult(p, r.ok); if (!r.ok) addCard({ id: 'p' + p[0], fen: p[1], moves: p[2].split(' '), themes: p[4], direct: p[0].startsWith('D!'), open: p[0].startsWith('D!'), src: 'Puzzle' }); return r;
 }
